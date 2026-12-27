@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Men’s cricket scorecards</title>
+<style>
+:root{color-scheme:light dark;--bg:#f3f7f4;--card:#fff;--ink:#12241b;--mute:#5b6b62;--line:#d3ded7;--pitch:#14633f}
+@media(prefers-color-scheme:dark){:root{--bg:#0f1a14;--card:#17261d;--ink:#e7f0ea;--mute:#9db0a4;--line:#2b3f33;--pitch:#2f9e6a}}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,sans-serif}
+header{background:var(--pitch);color:#fff;padding:18px}
+h1{margin:0;font-size:1.5rem}
+main{max-width:760px;margin:auto;padding:12px}
+input,button{font:inherit;padding:10px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--ink)}
+input{width:100%;box-sizing:border-box;margin-bottom:10px}
+button{cursor:pointer}
+.match{display:block;width:100%;text-align:left;margin:8px 0}
+small{color:var(--mute);display:block}
+.scroll{overflow-x:auto}
+table{width:100%;border-collapse:collapse;background:var(--card);margin-bottom:14px}
+td,th{padding:7px;border-bottom:1px solid var(--line);text-align:right}
+td:first-child,th:first-child{text-align:left}
+</style>
+</head>
+<body>
+<header><h1>Men’s cricket scorecards</h1></header>
+<main>
+<div id="list">
+<input id="q" placeholder="Search team or series">
+<div id="matches">Loading matches…</div>
+<button id="more">Load more matches</button>
+</div>
+<div id="detail" hidden></div>
+</main>
+<script>
+const API_KEY = "PASTE_YOUR_KEY_HERE";
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => "&#" + c.charCodeAt(0) + ";");
+let all = [], offset = 0;
+
+async function api(path, params = "") {
+  const key = path + params;
+  try { const c = JSON.parse(localStorage.getItem(key)); if (c && Date.now() - c.t < 600000) return c.d; } catch {}
+  const res = await fetch(`https://api.cricapi.com/v1/${path}?apikey=${API_KEY}${params}`);
+  const json = await res.json();
+  if (json.status !== "success") throw new Error(json.reason || "The data service refused the request");
+  try { localStorage.setItem(key, JSON.stringify({t: Date.now(), d: json.data})); } catch {}
+  return json.data;
+}
+
+function draw() {
+  const q = $("q").value.toLowerCase();
+  const shown = all.filter(m => !/women/i.test(m.name) && m.name.toLowerCase().includes(q));
+  $("matches").innerHTML = shown.map(m => `<button class="match" data-id="${esc(m.id)}">
+    <b>${esc(m.name)}</b><small>${esc(m.date)} ${esc(m.matchType?.toUpperCase())}</small>
+    ${(m.score || []).map(s => `${esc(s.inning)}: ${esc(s.r)}/${esc(s.w)} (${esc(s.o)})`).join("<br>")}
+    <small>${esc(m.status)}</small></button>`).join("") || "No matches found. Try another search or load more.";
+}
+
+async function load(path) {
+  try {
+    const data = await api(path, `&offset=${offset}`);
+    const seen = new Set(all.map(m => m.id));
+    all.push(...data.filter(m => !seen.has(m.id)));
+    draw();
+  } catch (e) { $("matches").textContent = "Could not load matches: " + e.message; }
+}
+
+const table = (head, rows) => `<div class="scroll"><table><tr>${head.map(h => `<th>${h}</th>`).join("")}</tr>
+  ${rows.map(r => `<tr>${r.map(c => `<td>${c}</td>`).join("")}</tr>`).join("")}</table></div>`;
+
+async function open_(id) {
+  $("list").hidden = true; $("detail").hidden = false;
+  const back = `<button onclick="$('detail').hidden=true;$('list').hidden=false">Back to matches</button>`;
+  $("detail").innerHTML = back + "<p>Loading scorecard…</p>";
+  try {
+    const d = await api("match_scorecard", "&id=" + encodeURIComponent(id));
+    $("detail").innerHTML = back + `<h2>${esc(d.name)}</h2><p>${esc(d.status)}</p>` +
+      (d.scorecard || []).map(i => `<h3>${esc(i.inning)}</h3>` +
+        table(["Batter","R","B","4s","6s","SR"], (i.batting || []).map(b =>
+          [`${esc(b.batsman?.name)}<small>${esc(b["dismissal-text"])}</small>`, esc(b.r), esc(b.b), esc(b["4s"]), esc(b["6s"]), esc(b.sr)])) +
+        table(["Bowler","O","M","R","W","Econ"], (i.bowling || []).map(b =>
+          [esc(b.bowler?.name), esc(b.o), esc(b.m), esc(b.r), esc(b.w), esc(b.eco)]))).join("");
+  } catch (e) { $("detail").innerHTML = back + `<p>No scorecard available: ${esc(e.message)}</p>`; }
+}
+
+$("q").oninput = draw;
+$("matches").onclick = e => { const b = e.target.closest(".match"); if (b) open_(b.dataset.id); };
+$("more").onclick = () => { load("matches"); offset += 25; };
+load("currentMatches");
+</script>
+</body>
+</html>
